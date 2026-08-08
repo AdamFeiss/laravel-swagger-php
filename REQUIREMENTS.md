@@ -1,0 +1,136 @@
+# Requirements
+
+Verified against `zircote/swagger-php` v6.0.6 and `darkaonline/l5-swagger`
+9.0.1, in a Laravel 11 app.
+
+## 1. Composer package
+
+- Require `php ^8.2`, `illuminate/contracts ^11.0|^12.0`,
+  `zircote/swagger-php ^6.0`.
+- Do not require `doctrine/annotations`. `zircote/swagger-php` never
+  requires it either — `l5-swagger` adds it on its own.
+- Do not require `swagger-api/swagger-ui` or any other UI package.
+- Register the service provider through Laravel package auto-discovery
+  (`extra.laravel.providers` in `composer.json`).
+
+`DocBlockAnnotationFactory` (part of `zircote/swagger-php`) checks
+`class_exists('Doctrine\Common\Annotations\DocParser')` and disables
+itself when the class is missing. A consumer who wants the legacy
+`@OA\Get(...)` docblock syntax can add `doctrine/annotations` on their
+own. The wrapper package must not add it for them.
+
+## 2. Service provider
+
+The provider does three things:
+
+1. Merges the package config.
+2. Registers the generate command.
+3. Registers the JSON/YAML routes, only when the config enables them.
+
+Do not register routes unconditionally. `l5-swagger`'s own service
+provider always loads its route file, even when a consumer wants no
+live endpoint at all.
+
+## 3. Config file
+
+Keep the config to five keys.
+
+- `paths.scan`: array of directories to scan for attributes. Example:
+  `[app_path('Http/Controllers/Api')]`.
+- `paths.output.json` and `paths.output.yaml`: absolute paths for the
+  generated files. Default both to a path under `base_path()`, for
+  example `base_path('docs/openapi/openapi.json')`. Do not default to
+  `storage_path()`. Every one of the four tested approaches had to move
+  the output out of `storage/` to get a file a team can commit and
+  review.
+- `info`: title, version, description. Use these only as a fallback.
+  Read `#[OA\Info]` from scanned source first, when present.
+- `servers`: a plain array of URL strings. Do not derive a server URL
+  from `app.url` or a route prefix. `l5-swagger`'s automatic
+  `api_domain`/`api_path` derivation doubled up with one app's own
+  reverse-proxy path prefix and broke the exported spec. Let the
+  consumer write the exact URL they want.
+- `processors`: an array merged into `zircote/swagger-php`'s own
+  processor pipeline (`scanOptions.processors`). A custom
+  `#[MyAttribute]` needs a custom `Processor` to read it — see
+  `zircote/swagger-php`'s own extension point. The wrapper package does
+  not add attribute-specific code of its own. It only exposes the hook.
+
+Do not add an `annotations` vs. `attributes` mode toggle. Attributes are
+the only supported input.
+
+Do not add a multi-document config (`l5-swagger`'s `documentations`
+array, for serving several independent API surfaces from one app). Add
+it only when a real app needs two versioned specs at once.
+
+## 4. Commands
+
+### `swagger-php:generate`
+
+1. Call `(new \OpenApi\Generator)->generate($scanPaths)`.
+2. Call `$openapi->saveAs($jsonPath)`.
+3. Call `$openapi->saveAs($yamlPath)`.
+
+`saveAs()` picks the format from the file extension. Do not call
+`json_encode()` or `Symfony\Component\Yaml\Yaml::dump()` directly — the
+method already produces both formats from one scan.
+
+### `swagger-php:verify`
+
+1. Generate into a temporary path.
+2. Compare the result against the committed file.
+3. Exit non-zero on a difference.
+
+Use this command in CI, to catch a committed spec that has drifted
+from the code that documents it. None of the four tested approaches
+had this command. Build it once, here, instead of once per app.
+
+Do not add `swagger-php:cache` or `swagger-php:clear` commands, unless
+a consumer needs live per-request regeneration. No tested approach
+needed it — every one served a pre-generated, committed file.
+
+## 5. Routes
+
+Add two routes, both optional and both off by default:
+
+- `GET {config: routes.json}`: read the committed JSON file and return
+  it with `Content-Type: application/json`.
+- `GET {config: routes.yaml}`: read the committed YAML file and return
+  it with `Content-Type: application/yaml`.
+
+Read the file from disk. Do not regenerate the spec on each request.
+
+Apply `config('swagger-php.routes.middleware')` to both routes. Default
+this array to `[]`. Do not hardcode an auth gate — a consumer adds one
+through config, for their own auth setup.
+
+Do not add a UI route. Do not vendor UI assets. If a consumer wants a
+UI, point any external renderer at the JSON route through the
+renderer's own config.
+
+## 6. Attribute support
+
+Support only PHP attributes: `#[OA\Info]`, `#[OA\Get]`, `#[OA\Post]`,
+`#[OA\Parameter]`, `#[OA\Response]`, and so on, exactly as
+`zircote/swagger-php` defines them.
+
+Confirm plain PHPDoc descriptions still work above an attribute, with
+no extra wrapper code. `zircote/swagger-php`'s own
+`DocBlockDescriptions` and `AugmentParameters` processors already read
+the docblock text and fill `summary`, `description`, and per-parameter
+descriptions, when the attribute itself leaves them unset. This
+needs no `doctrine/annotations` — it is plain text extraction, not
+annotation parsing.
+
+## 7. Out of scope
+
+- Legacy `@OA\Get(...)` docblock-annotation support. Confirmed working
+  in `zircote/swagger-php` v6 with `doctrine/annotations` installed —
+  `@OA\Get(path: "...", @OA\Response(...))`, no `@OA\PathItem` wrapper
+  needed — but excluded here on purpose. `zircote/swagger-php`'s own
+  documentation states the `doctrine/annotations` library is on a path
+  to deprecation.
+- Automatic compensation for an app's own route-prefix rewriting. Treat
+  this as an app-side concern. Document it, and require an explicit
+  `servers` value instead of guessing one.
+- Multi-document config, until a real app needs it.
