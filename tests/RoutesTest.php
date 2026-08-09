@@ -49,4 +49,19 @@ class RoutesTest extends TestCase
             ->assertSuccessful()
             ->assertHeader('Content-Type', 'application/yaml');
     }
+
+    public function test_configured_middleware_is_applied_to_routes(): void
+    {
+        $this->additionalConfig = [
+            'swagger-php.routes.json.enabled' => true,
+            'swagger-php.routes.middleware' => [
+                \AdamFeiss\SwaggerPhp\Tests\Fixtures\Middleware\AddTestHeader::class,
+            ],
+        ];
+        $this->refreshApplication();
+
+        $this->get('/api-docs.json')
+            ->assertSuccessful()
+            ->assertHeader('X-Test-Middleware', 'applied');
+    }
 }
