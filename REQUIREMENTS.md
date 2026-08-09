@@ -55,6 +55,14 @@ Keep the config to five keys.
   `#[MyAttribute]` needs a custom `Processor` to read it — see
   `zircote/swagger-php`'s own extension point. The wrapper package does
   not add attribute-specific code of its own. It only exposes the hook.
+- `routes`: `json.enabled`, `json.path`, `yaml.enabled`, `yaml.path`,
+  and `middleware`. Mirrors `l5-swagger`'s pattern of a dedicated
+  `enabled` switch next to the route path, rather than treating a
+  null/empty path as "disabled". This keeps toggling a route and
+  renaming its path two independent edits, so a consumer can leave a
+  path configured (for documentation, or to re-enable later) while
+  switching it off. Default both `enabled` flags to `false`. See
+  section 5.
 
 Do not add an `annotations` vs. `attributes` mode toggle. Attributes are
 the only supported input.
@@ -93,10 +101,19 @@ needed it — every one served a pre-generated, committed file.
 
 Add two routes, both optional and both off by default:
 
-- `GET {config: routes.json}`: read the committed JSON file and return
-  it with `Content-Type: application/json`.
-- `GET {config: routes.yaml}`: read the committed YAML file and return
-  it with `Content-Type: application/yaml`.
+- `GET {config: routes.json.path}`, registered only when
+  `routes.json.enabled` is `true`: read the committed JSON file and
+  return it with `Content-Type: application/json`.
+- `GET {config: routes.yaml.path}`, registered only when
+  `routes.yaml.enabled` is `true`: read the committed YAML file and
+  return it with `Content-Type: application/yaml`.
+
+Gate registration on the `enabled` flag, not on whether `path` is set.
+`l5-swagger` keeps its route path and its enable switch as separate
+config concerns; follow the same split here so a consumer can hold a
+path in config without exposing the route, and vice versa is never
+possible by accident (an empty path with `enabled: true` is a
+misconfiguration to fix, not a silent no-op).
 
 Read the file from disk. Do not regenerate the spec on each request.
 
