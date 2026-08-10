@@ -1,0 +1,36 @@
+{
+    "name": "adamfeiss/laravel-swagger-php",
+    "description": "A lean Laravel wrapper around zircote/swagger-php, without doctrine/annotations or a bundled UI.",
+    "type": "library",
+    "license": "MIT",
+    "require": {
+        "php": "^8.2",
+        "illuminate/contracts": "^11.0|^12.0",
+        "zircote/swagger-php": "^6.0"
+    },
+    "require-dev": {
+        "orchestra/testbench": "^9.0|^10.0",
+        "phpunit/phpunit": "^10.5|^11.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "AdamFeiss\\SwaggerPhp\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "AdamFeiss\\SwaggerPhp\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "AdamFeiss\\SwaggerPhp\\SwaggerPhpServiceProvider"
+            ]
+        }
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "minimum-stability": "stable"
+}
