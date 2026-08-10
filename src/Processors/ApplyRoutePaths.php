@@ -55,9 +55,15 @@ class ApplyRoutePaths
         $routes = [];
 
         foreach (Route::getRoutes() as $route) {
-            $action = $route->getActionName();
+            // Not getActionName(): for an invokable controller registered as
+            // Route::get('/uri', SomeController::class), that reads the
+            // 'controller' action key, which Laravel leaves as the bare
+            // class name — no '@__invoke'. 'uses' gets that suffix instead,
+            // and matches for every action syntax, so it's the one that
+            // actually lines up with an attribute's _context->method.
+            $action = $route->getAction('uses');
 
-            if ($action === 'Closure' || !str_contains($action, '@')) {
+            if (!is_string($action) || !str_contains($action, '@')) {
                 continue;
             }
 

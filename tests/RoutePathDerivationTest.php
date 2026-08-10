@@ -4,6 +4,7 @@ namespace AdamFeiss\SwaggerPhp\Tests;
 
 use AdamFeiss\SwaggerPhp\Console\GenerateCommand;
 use AdamFeiss\SwaggerPhp\Tests\Fixtures\RouteDerived\BookController;
+use AdamFeiss\SwaggerPhp\Tests\Fixtures\Invokable\PingController;
 use Illuminate\Routing\Route;
 use Illuminate\Routing\RouteCollection;
 use Illuminate\Support\Facades\Route as RouteFacade;
@@ -20,7 +21,12 @@ class RoutePathDerivationTest extends TestCase
      * test can assert on exactly the Route::getRoutes() state it cares
      * about, without going through real route-file registration.
      *
-     * @param list<array{0: string, 1: string, 2: array}> $routes tuples of [method, uri, action]
+     * @param list<array{0: string, 1: string, 2: array}> $routes tuples of
+     *     [method, uri, action]. `action` is either the usual
+     *     [Controller::class, 'method'] shorthand, or a pre-shaped action
+     *     array ('uses' plus 'controller') for cases — like an invokable
+     *     controller — where Laravel's own router normalizes the two keys
+     *     differently and the shorthand can't express that.
      */
     protected function fakeRoutes(array $routes): void
     {
@@ -46,6 +52,31 @@ class RoutePathDerivationTest extends TestCase
             'A list of books',
             $spec['paths']['/books']['get']['responses']['200']['description']
         );
+    }
+
+    public function test_it_fills_in_path_for_an_invokable_controller(): void
+    {
+        // A dedicated scan directory: PingController's #[OA\Get] has no
+        // path until derivation fills it in, and scanning it alongside
+        // BookController in every other test here would leave it
+        // unresolved (no matching fake route) and break them too.
+        config(['swagger-php.paths.scan' => [__DIR__.'/Fixtures/Invokable']]);
+
+        // Route::get('/ping', PingController::class) — Laravel's router
+        // normalizes this so 'uses' gets '@__invoke' appended but
+        // 'controller' does not. Reproduce that shape directly rather
+        // than the [Controller::class, 'method'] shorthand, which
+        // wouldn't exercise the mismatch.
+        $this->fakeRoutes([
+            ['GET', '/ping', [
+                'uses' => PingController::class.'@__invoke',
+                'controller' => PingController::class,
+            ]],
+        ]);
+
+        $spec = json_decode(GenerateCommand::buildOpenApi()->toJson(), true);
+
+        $this->assertArrayHasKey('/ping', $spec['paths']);
     }
 
     public function test_it_leaves_an_explicit_path_untouched(): void
