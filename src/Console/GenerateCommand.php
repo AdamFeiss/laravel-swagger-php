@@ -2,11 +2,13 @@
 
 namespace AdamFeiss\SwaggerPhp\Console;
 
+use AdamFeiss\SwaggerPhp\Processors\ApplyRoutePaths;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
 use OpenApi\Annotations\OpenApi;
 use OpenApi\Annotations\Server;
 use OpenApi\Generator;
+use OpenApi\Processors\BuildPaths;
 
 class GenerateCommand extends Command
 {
@@ -42,6 +44,8 @@ class GenerateCommand extends Command
                 is_string($processor) ? new $processor() : $processor
             );
         }
+
+        $generator->getProcessorPipeline()->insert(new ApplyRoutePaths(), BuildPaths::class);
 
         // Validation is disabled here because it enforces a required #[OA\Info],
         // which this package deliberately makes optional via config('swagger-php.info')

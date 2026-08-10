@@ -111,7 +111,39 @@ class Pet
 ],
 ```
 
-### 3. Generate the spec
+### 3. (Optional) Infer paths from routes/api.php
+
+Skip `path` on an `#[OA\Get]`/`#[OA\Post]`/etc. attribute and it gets
+filled in from the matching `Route::get(...)` definition instead, so
+the route file stays the one place the path is written:
+
+```php
+// routes/api.php
+Route::get('/pets/{id}', [PetController::class, 'show']);
+```
+
+```php
+#[OA\Get(
+    parameters: [/* ... */],
+    responses: [/* ... */],
+)]
+public function show(int $id) { /* ... */ }
+```
+
+List the route files to load before scanning:
+
+```php
+// config/swagger-php.php
+'paths' => [
+    'routes' => [base_path('routes/api.php')],
+],
+```
+
+An attribute that already sets `path` is left untouched. Generation
+fails if the controller action is registered under more than one
+route, or if the route's HTTP method disagrees with the attribute.
+
+### 4. Generate the spec
 
 ```bash
 php artisan swagger-php:generate
@@ -124,7 +156,7 @@ spec and the code that documents it:
 php artisan swagger-php:verify
 ```
 
-### 4. (Optional) Serve the files over HTTP
+### 5. (Optional) Serve the files over HTTP
 
 ```php
 // config/swagger-php.php
