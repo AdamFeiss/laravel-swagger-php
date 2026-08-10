@@ -148,3 +148,7 @@ dependency. It confirmed `doctrine/annotations` is never a dependency of
 absent.
 
 See [REQUIREMENTS.md](REQUIREMENTS.md) for the full requirements list.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
