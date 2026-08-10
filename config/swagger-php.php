@@ -11,6 +11,17 @@ return [
             app_path('Http/Controllers/Api'),
         ],
 
+        /*
+         * Route files to load before scanning. An #[OA\Get] attribute
+         * that leaves `path` unset gets it filled in from the matching
+         * Route::get(...) definition instead. Empty by default — most
+         * apps already load these during normal boot, so this is only
+         * needed when they are not.
+         */
+        'routes' => [
+            // base_path('routes/api.php'),
+        ],
+
         'output' => [
             'json' => base_path('docs/openapi/openapi.json'),
             'yaml' => base_path('docs/openapi/openapi.yaml'),

@@ -37,6 +37,9 @@ Keep the config to five keys.
 
 - `paths.scan`: array of directories to scan for attributes. Example:
   `[app_path('Http/Controllers/Api')]`.
+- `paths.routes`: array of route files to load before scanning, for
+  example `[base_path('routes/api.php')]`. Empty by default. See
+  section 8.
 - `paths.output.json` and `paths.output.yaml`: absolute paths for the
   generated files. Default both to a path under `base_path()`, for
   example `base_path('docs/openapi/openapi.json')`. Do not default to
@@ -139,7 +142,56 @@ descriptions, when the attribute itself leaves them unset. This
 needs no `doctrine/annotations` — it is plain text extraction, not
 annotation parsing.
 
-## 7. Out of scope
+## 8. Path derivation from route definitions
+
+Not yet verified against a real app — design only, pending
+implementation.
+
+An `#[OA\Get(path: '/pets/{id}', ...)]` attribute duplicates the path
+already registered in `routes/api.php`
+(`Route::get('/pets/{id}', [PetController::class, 'show'])`). The two
+drift independently. Let the route registration be the single source
+of truth for `path`, when a consumer opts in.
+
+1. Load each file listed in `paths.routes` before scanning, so
+   `Route::getRoutes()` is populated. Loading the route file directly
+   is enough — this does not need a full HTTP kernel boot.
+2. After the attribute scan, walk `Route::getRoutes()`. For each route
+   whose action is `[SomeController::class, 'method']`, where
+   `SomeController` was picked up by `paths.scan` and `method` carries
+   an OA operation attribute (`#[OA\Get]`, `#[OA\Post]`, and so on)
+   with `path` left as `Generator::UNDEFINED`, fill `path` from the
+   route's URI.
+3. An attribute that already sets an explicit `path` wins outright:
+   skip steps 4 and 5 for that operation, and leave `path` untouched.
+   Derivation only fills in what is missing — a spec written against
+   v1.0.0, with every path hardcoded, keeps generating byte-for-byte
+   the same output, and an explicit `path` stays valid even next to a
+   route registered under a different method or duplicated across two
+   URIs.
+4. For an operation with no explicit `path`, take the HTTP method from
+   the OA attribute class itself (`OA\Get` implies `GET`), never from
+   the route. If the route registers a different method than the
+   attribute declares — for example `Route::post(...)` pointing at a
+   method carrying `#[OA\Get]` — fail generation with an explicit
+   error naming the controller, method, and both methods. This is a
+   mismatch for the consumer to fix, not a case to guess through.
+5. For an operation with no explicit `path`, if the same controller
+   action is reachable through more than one registered route, fail
+   generation instead of guessing which one to use. The consumer
+   resolves this by giving that operation's attribute an explicit
+   `path` (which turns off derivation for that operation only, per
+   point 3) or by removing the duplicate route.
+6. Convert Laravel's optional route parameter syntax (`{id?}`) to a
+   plain path parameter name (`{id}`) with `required: false`. Do not
+   attempt to resolve route-model-binding types (`{pet}` bound to a
+   `Pet` model) into a schema — that still needs an explicit
+   `#[OA\Parameter(schema: ...)]`, same as today.
+7. Do not load `routes/web.php` by default. `paths.routes` is opt-in,
+   the same pattern as `paths.scan` — most apps document only their
+   API surface, not their web routes.
+
+## 9. Out of scope
 
 - Legacy `@OA\Get(...)` docblock-annotation support. Confirmed working
   in `zircote/swagger-php` v6 with `doctrine/annotations` installed —
@@ -151,3 +203,5 @@ annotation parsing.
   this as an app-side concern. Document it, and require an explicit
   `servers` value instead of guessing one.
 - Multi-document config, until a real app needs it.
+- Deriving a request/response schema from route-model-binding types
+  (section 8, point 6). Requires an explicit `#[OA\Parameter]`.
