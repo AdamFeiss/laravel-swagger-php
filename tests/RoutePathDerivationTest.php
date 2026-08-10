@@ -4,29 +4,40 @@ namespace AdamFeiss\SwaggerPhp\Tests;
 
 use AdamFeiss\SwaggerPhp\Console\GenerateCommand;
 use AdamFeiss\SwaggerPhp\Tests\Fixtures\RouteDerived\BookController;
+use Illuminate\Routing\Route;
+use Illuminate\Routing\RouteCollection;
+use Illuminate\Support\Facades\Route as RouteFacade;
 
 class RoutePathDerivationTest extends TestCase
 {
-    protected \Closure $additionalRoutes;
-
     protected function defineEnvironment($app): void
     {
         $app['config']->set('swagger-php.paths.scan', [__DIR__.'/Fixtures/RouteDerived']);
     }
 
-    protected function defineRoutes($router): void
+    /**
+     * Replace the router's route collection with hand-built routes, so a
+     * test can assert on exactly the Route::getRoutes() state it cares
+     * about, without going through real route-file registration.
+     *
+     * @param list<array{0: string, 1: string, 2: array}> $routes tuples of [method, uri, action]
+     */
+    protected function fakeRoutes(array $routes): void
     {
-        if (isset($this->additionalRoutes)) {
-            ($this->additionalRoutes)($router);
+        $collection = new RouteCollection();
+
+        foreach ($routes as [$method, $uri, $action]) {
+            $collection->add(new Route([$method], $uri, $action));
         }
+
+        RouteFacade::setRoutes($collection);
     }
 
     public function test_it_fills_in_path_from_the_matching_route(): void
     {
-        $this->additionalRoutes = function ($router) {
-            $router->get('/books', [BookController::class, 'index']);
-        };
-        $this->refreshApplication();
+        $this->fakeRoutes([
+            ['GET', '/books', [BookController::class, 'index']],
+        ]);
 
         $spec = json_decode(GenerateCommand::buildOpenApi()->toJson(), true);
 
@@ -39,10 +50,9 @@ class RoutePathDerivationTest extends TestCase
 
     public function test_it_leaves_an_explicit_path_untouched(): void
     {
-        $this->additionalRoutes = function ($router) {
-            $router->get('/books/other', [BookController::class, 'explicit']);
-        };
-        $this->refreshApplication();
+        $this->fakeRoutes([
+            ['GET', '/books/other', [BookController::class, 'explicit']],
+        ]);
 
         $spec = json_decode(GenerateCommand::buildOpenApi()->toJson(), true);
 
@@ -52,14 +62,13 @@ class RoutePathDerivationTest extends TestCase
 
     public function test_an_explicit_path_wins_even_over_a_mismatched_or_duplicated_route(): void
     {
-        $this->additionalRoutes = function ($router) {
-            // Wrong method and a duplicate registration — either one alone
-            // would fail generation for a route-derived operation. Neither
-            // matters here because the attribute already declares its path.
-            $router->post('/books/other', [BookController::class, 'explicit']);
-            $router->post('/books/yet-another', [BookController::class, 'explicit']);
-        };
-        $this->refreshApplication();
+        // Wrong method and a duplicate registration — either one alone
+        // would fail generation for a route-derived operation. Neither
+        // matters here because the attribute already declares its path.
+        $this->fakeRoutes([
+            ['POST', '/books/other', [BookController::class, 'explicit']],
+            ['POST', '/books/yet-another', [BookController::class, 'explicit']],
+        ]);
 
         $spec = json_decode(GenerateCommand::buildOpenApi()->toJson(), true);
 
@@ -68,10 +77,9 @@ class RoutePathDerivationTest extends TestCase
 
     public function test_it_fails_when_the_route_method_does_not_match_the_attribute(): void
     {
-        $this->additionalRoutes = function ($router) {
-            $router->post('/books', [BookController::class, 'index']);
-        };
-        $this->refreshApplication();
+        $this->fakeRoutes([
+            ['POST', '/books', [BookController::class, 'index']],
+        ]);
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessageMatches('/declares GET/');
@@ -81,11 +89,27 @@ class RoutePathDerivationTest extends TestCase
 
     public function test_it_fails_when_the_same_action_is_registered_under_two_routes(): void
     {
-        $this->additionalRoutes = function ($router) {
-            $router->get('/books', [BookController::class, 'index']);
-            $router->get('/library', [BookController::class, 'index']);
-        };
-        $this->refreshApplication();
+        $this->fakeRoutes([
+            ['GET', '/books', [BookController::class, 'index']],
+            ['GET', '/library', [BookController::class, 'index']],
+        ]);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessageMatches('/more than one route/');
+
+        GenerateCommand::buildOpenApi();
+    }
+
+    public function test_it_fails_when_the_same_action_is_reachable_prefixed_and_unprefixed(): void
+    {
+        // Stands in for a real app where routes/api.php is already loaded
+        // once, with its "/api" prefix, by the framework's own bootstrap —
+        // and `paths.routes` then loads the same file a second time, raw.
+        // Two different URIs for one action: fail loud, not silently wrong.
+        $this->fakeRoutes([
+            ['GET', '/api/books', [BookController::class, 'index']],
+            ['GET', '/books', [BookController::class, 'index']],
+        ]);
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessageMatches('/more than one route/');
