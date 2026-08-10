@@ -50,6 +50,22 @@ class RoutePathDerivationTest extends TestCase
         $this->assertArrayNotHasKey('/books/other', $spec['paths']);
     }
 
+    public function test_an_explicit_path_wins_even_over_a_mismatched_or_duplicated_route(): void
+    {
+        $this->additionalRoutes = function ($router) {
+            // Wrong method and a duplicate registration — either one alone
+            // would fail generation for a route-derived operation. Neither
+            // matters here because the attribute already declares its path.
+            $router->post('/books/other', [BookController::class, 'explicit']);
+            $router->post('/books/yet-another', [BookController::class, 'explicit']);
+        };
+        $this->refreshApplication();
+
+        $spec = json_decode(GenerateCommand::buildOpenApi()->toJson(), true);
+
+        $this->assertArrayHasKey('/books/explicit', $spec['paths']);
+    }
+
     public function test_it_fails_when_the_route_method_does_not_match_the_attribute(): void
     {
         $this->additionalRoutes = function ($router) {

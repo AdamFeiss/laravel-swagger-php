@@ -139,9 +139,22 @@ List the route files to load before scanning:
 ],
 ```
 
-An attribute that already sets `path` is left untouched. Generation
-fails if the controller action is registered under more than one
-route, or if the route's HTTP method disagrees with the attribute.
+An explicit `path` on the attribute always wins. Set it, and route
+analysis is skipped for that operation entirely — a route registered
+under a different method, or duplicated across two URIs, is ignored
+rather than reported as a conflict:
+
+```php
+#[OA\Get(
+    path: '/pets/{id}',   // read as-is; the matching route is never checked
+    responses: [/* ... */],
+)]
+public function show(int $id) { /* ... */ }
+```
+
+Generation fails only for an operation with *no* `path`: when its
+controller action is registered under more than one route, or when
+the route's HTTP method disagrees with the attribute's.
 
 ### 4. Generate the spec
 

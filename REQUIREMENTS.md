@@ -162,22 +162,26 @@ of truth for `path`, when a consumer opts in.
    an OA operation attribute (`#[OA\Get]`, `#[OA\Post]`, and so on)
    with `path` left as `Generator::UNDEFINED`, fill `path` from the
    route's URI.
-3. An attribute that already sets an explicit `path` is left
-   untouched. Derivation only fills in what is missing — a spec
-   written against v1.0.0, with every path hardcoded, keeps generating
-   byte-for-byte the same output.
-4. Take the HTTP method from the OA attribute class itself
-   (`OA\Get` implies `GET`), never from the route. If the route
-   registers a different method than the attribute declares — for
-   example `Route::post(...)` pointing at a method carrying
-   `#[OA\Get]` — fail generation with an explicit error naming the
-   controller, method, and both methods. This is a mismatch for the
-   consumer to fix, not a case to guess through.
-5. If the same controller action is reachable through more than one
-   registered route, fail generation instead of guessing which one to
-   use. The consumer resolves this by giving that operation's
-   attribute an explicit `path` (which turns off derivation for that
-   operation only) or by removing the duplicate route.
+3. An attribute that already sets an explicit `path` wins outright:
+   skip steps 4 and 5 for that operation, and leave `path` untouched.
+   Derivation only fills in what is missing — a spec written against
+   v1.0.0, with every path hardcoded, keeps generating byte-for-byte
+   the same output, and an explicit `path` stays valid even next to a
+   route registered under a different method or duplicated across two
+   URIs.
+4. For an operation with no explicit `path`, take the HTTP method from
+   the OA attribute class itself (`OA\Get` implies `GET`), never from
+   the route. If the route registers a different method than the
+   attribute declares — for example `Route::post(...)` pointing at a
+   method carrying `#[OA\Get]` — fail generation with an explicit
+   error naming the controller, method, and both methods. This is a
+   mismatch for the consumer to fix, not a case to guess through.
+5. For an operation with no explicit `path`, if the same controller
+   action is reachable through more than one registered route, fail
+   generation instead of guessing which one to use. The consumer
+   resolves this by giving that operation's attribute an explicit
+   `path` (which turns off derivation for that operation only, per
+   point 3) or by removing the duplicate route.
 6. Convert Laravel's optional route parameter syntax (`{id?}`) to a
    plain path parameter name (`{id}`) with `required: false`. Do not
    attempt to resolve route-model-binding types (`{pet}` bound to a

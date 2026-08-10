@@ -13,6 +13,10 @@ use OpenApi\Generator;
  * definitions, when the attribute left it unset. Runs before
  * OpenApi\Processors\BuildPaths, which otherwise drops any operation
  * with no path.
+ *
+ * An operation with an explicit `path` is skipped entirely: the
+ * attribute always wins, including over a route registered under a
+ * different HTTP method or duplicated across multiple URIs.
  */
 class ApplyRoutePaths
 {
