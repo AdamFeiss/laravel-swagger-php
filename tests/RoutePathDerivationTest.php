@@ -7,6 +7,7 @@ use AdamFeiss\SwaggerPhp\Tests\Fixtures\RouteDerived\BookController;
 use AdamFeiss\SwaggerPhp\Tests\Fixtures\RouteParams\BookController as BookControllerWithParams;
 use AdamFeiss\SwaggerPhp\Tests\Fixtures\Invokable\PingController;
 use AdamFeiss\SwaggerPhp\Tests\Fixtures\Undocumented\StatusController;
+use AdamFeiss\SwaggerPhp\Tests\Fixtures\BareResponse\StatusController as BareResponseStatusController;
 use Illuminate\Routing\Route;
 use Illuminate\Routing\RouteCollection;
 use Illuminate\Support\Facades\Route as RouteFacade;
@@ -280,6 +281,27 @@ class RoutePathDerivationTest extends TestCase
         $spec = json_decode(GenerateCommand::buildOpenApi()->toJson(), true);
 
         $this->assertArrayNotHasKey('security', $spec['paths']['/status']['get']);
+    }
+
+    public function test_it_fills_in_responses_from_bare_response_attributes(): void
+    {
+        // Bare #[OA\Response(...)] directly on the method, no enclosing
+        // #[OA\Get] — HTTP method and path still come from the route, same
+        // as an entirely undocumented method.
+        config(['swagger-php.paths.scan' => [__DIR__.'/Fixtures/BareResponse']]);
+
+        $this->fakeRoutes([
+            ['GET', '/status', [BareResponseStatusController::class, 'show'], 'status.show'],
+        ]);
+
+        $spec = json_decode(GenerateCommand::buildOpenApi()->toJson(), true);
+
+        $operation = $spec['paths']['/status']['get'];
+
+        $this->assertSame('The service is up.', $operation['responses']['200']['description']);
+        $this->assertSame('Something went wrong.', $operation['responses']['500']['description']);
+        $this->assertSame('status.show', $operation['operationId']);
+        $this->assertSame(['Status'], $operation['tags']);
     }
 
     public function test_it_fails_when_the_same_action_is_reachable_prefixed_and_unprefixed(): void

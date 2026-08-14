@@ -6,6 +6,7 @@ use Illuminate\Routing\Route as RoutingRoute;
 use Illuminate\Support\Facades\Route;
 use OpenApi\Analysis;
 use OpenApi\Annotations as OA;
+use OpenApi\Attributes\Response as ResponseAttribute;
 use OpenApi\Context;
 use OpenApi\Generator;
 
@@ -22,6 +23,13 @@ use OpenApi\Generator;
  * #[OA\Post] on a route only ever registered as GET) is left alone
  * entirely — no route data flows into it — while the route's real
  * method still gets its own operation, bare if nothing documents it.
+ *
+ * A method can document that bare operation's responses without
+ * redeclaring its HTTP method: one or more bare #[OA\Response(...)]
+ * attributes directly on the method, no enclosing #[OA\Get]/etc, are
+ * read via reflection (swagger-php's own scan never sees them without
+ * a parent Operation attribute) and applied as that operation's
+ * `responses`.
  *
  * The one thing that still fails loudly is the route side contradicting
  * itself: the same controller action reachable through two different
@@ -243,9 +251,38 @@ class ApplyRoutePaths
 
         $operation = new $operationClass(['_context' => $context]);
 
+        $this->fillBareResponses($operation, $methodContext);
+
         $analysis->addAnnotation($operation, $context);
 
         return $operation;
+    }
+
+    /**
+     * One or more bare #[OA\Response(...)] attributes directly on the
+     * method — no enclosing #[OA\Get]/etc — become this operation's
+     * `responses`. They're invisible to swagger-php's own scan without
+     * a parent Operation attribute, so this reads them straight off
+     * the method via reflection instead.
+     */
+    protected function fillBareResponses(OA\Operation $operation, Context $methodContext): void
+    {
+        $reflector = $methodContext->reflector ?? null;
+
+        if (!$reflector instanceof \ReflectionMethod) {
+            return;
+        }
+
+        $attributes = $reflector->getAttributes(ResponseAttribute::class);
+
+        if ($attributes === []) {
+            return;
+        }
+
+        $operation->responses = array_map(
+            fn (\ReflectionAttribute $attribute) => $attribute->newInstance(),
+            $attributes
+        );
     }
 
     protected function normalizePath(string $uri): string
