@@ -53,6 +53,22 @@ return [
     'processors' => [],
 
     /*
+     * Maps route/controller middleware to OpenAPI security scheme
+     * names, filling in an operation's `security` when its attribute
+     * leaves it unset. Off by default — there's no scheme name to
+     * guess at without one configured here.
+     *
+     * Matched first by the full middleware string, then by the part
+     * before ':'. Scheme names must match a #[OA\SecurityScheme] this
+     * package's own scan already picks up.
+     */
+    'security' => [
+        'middleware' => [
+            // 'auth:sanctum' => 'sanctum',
+        ],
+    ],
+
+    /*
      * Optional routes that serve the already-generated spec files.
      * Both are off by default. `enabled` gates registration; `path`
      * is kept separately so it can stay configured while disabled.
