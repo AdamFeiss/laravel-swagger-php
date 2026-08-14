@@ -33,7 +33,7 @@ live endpoint at all.
 
 ## 3. Config file
 
-Keep the config to five keys.
+Keep the config to six keys.
 
 - `paths.scan`: array of directories to scan for attributes. Example:
   `[app_path('Http/Controllers/Api')]`.
@@ -58,6 +58,9 @@ Keep the config to five keys.
   `#[MyAttribute]` needs a custom `Processor` to read it — see
   `zircote/swagger-php`'s own extension point. The wrapper package does
   not add attribute-specific code of its own. It only exposes the hook.
+- `security.middleware`: a map of Laravel middleware name to security
+  scheme name, for example `['auth:sanctum' => 'sanctum']`. Empty by
+  default. See section 7.
 - `routes`: `json.enabled`, `json.path`, `yaml.enabled`, `yaml.path`,
   and `middleware`. Mirrors `l5-swagger`'s pattern of a dedicated
   `enabled` switch next to the route path, rather than treating a
@@ -141,6 +144,43 @@ the docblock text and fill `summary`, `description`, and per-parameter
 descriptions, when the attribute itself leaves them unset. This
 needs no `doctrine/annotations` — it is plain text extraction, not
 annotation parsing.
+
+## 7. Security requirements from route middleware
+
+Implemented in `ApplyRoutePaths::fillSecurity()`, alongside the path
+derivation in section 8 — both run from the same route walk. A
+consumer with fifty protected endpoints does not want to write
+`#[OA\Security(...)]` fifty times, once per controller method. Derive
+the `security` requirement for an operation from the middleware
+already registered on its route, instead.
+
+1. Skip an operation whose attribute already sets an explicit
+   `security` (`Generator::UNDEFINED` check). An explicit value wins
+   outright, same override rule as section 8, point 3.
+2. Skip entirely when `security.middleware` is empty. This is the
+   default — the feature is opt-in per consumer.
+3. Read the full middleware stack with `$route->gatherMiddleware()`.
+   This includes middleware from the route's own group, not only
+   middleware listed on the route itself.
+4. Match each middleware name against `security.middleware` two ways:
+   first the exact string (`auth:sanctum`), then, when that misses,
+   the part before the first `:` (`auth`). This lets one config entry
+   cover every parameterized variant of a middleware alias.
+5. Collect the matched scheme names, de-duplicated. Skip a middleware
+   entry with no match on either form — do not fail generation and do
+   not warn. Most apps carry middleware with no security meaning, for
+   example a rate limiter or a locale setter.
+6. Write each matched scheme as its own security requirement object:
+   `security: [['bearerAuth' => []]]`, one object per scheme, not one
+   object holding every scheme as separate keys. Two matched schemes
+   produce two alternative objects (`zircote/swagger-php` treats array
+   entries as alternatives, satisfied by any one), not a combined
+   requirement to satisfy both at once.
+7. Each scheme name written into `security` must have a matching
+   `#[OA\SecurityScheme]` defined somewhere in the scanned source.
+   This requirement does not generate `#[OA\SecurityScheme]`
+   definitions. The consumer still writes one, same as any
+   `zircote/swagger-php` app.
 
 ## 8. Path derivation from route definitions
 
