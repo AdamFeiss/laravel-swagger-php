@@ -251,7 +251,7 @@ class ApplyRoutePaths
 
         $operation = new $operationClass(['_context' => $context]);
 
-        $this->fillBareResponses($operation, $methodContext);
+        $this->fillBareResponses($analysis, $operation, $methodContext);
 
         $analysis->addAnnotation($operation, $context);
 
@@ -261,9 +261,12 @@ class ApplyRoutePaths
     /**
      * One or more bare #[OA\Response(...)] attributes directly on the
      * method — no enclosing #[OA\Get]/etc — become this operation's
-     * `responses`. swagger-php never merges them into anything (there's
-     * no parent Operation attribute to merge into), so this reads them
-     * straight off the method via reflection instead.
+     * `responses`. swagger-php's own scan already discovered them too,
+     * as parent-less annotations (there's no Operation attribute for
+     * them to merge into) — left alone, MergeIntoComponents mistakes
+     * them for shared response components. This reads its own copies
+     * via reflection for `$operation`, then removes the originals now
+     * that they're claimed.
      *
      * Constructing them here means missing the one thing swagger-php's
      * own AttributeAnnotationFactory does first: point Generator::$context
@@ -274,7 +277,7 @@ class ApplyRoutePaths
      * that identity only happens when both were constructed while
      * Generator::$context held the same shared instance.
      */
-    protected function fillBareResponses(OA\Operation $operation, Context $methodContext): void
+    protected function fillBareResponses(Analysis $analysis, OA\Operation $operation, Context $methodContext): void
     {
         $reflector = $methodContext->reflector ?? null;
 
@@ -297,6 +300,48 @@ class ApplyRoutePaths
             );
         } finally {
             Generator::$context = null;
+        }
+
+        $this->removeStrayResponses($analysis, $methodContext);
+    }
+
+    /**
+     * MergeIntoComponents runs long before this processor and already
+     * merged every parent-less top-level annotation — including these
+     * same bare #[OA\Response] — into openapi->components->responses,
+     * keyed oddly by status code. Now that they're claimed by an
+     * operation, both the source annotations and that component-table
+     * copy need removing; the latter isn't undone just by removing the
+     * former; the merge already happened.
+     */
+    protected function removeStrayResponses(Analysis $analysis, Context $methodContext): void
+    {
+        if (!$methodContext->is('annotations')) {
+            return;
+        }
+
+        $stray = array_values(array_filter(
+            $methodContext->annotations,
+            fn ($annotation) => $annotation instanceof OA\Response
+        ));
+
+        if ($stray === []) {
+            return;
+        }
+
+        foreach ($stray as $annotation) {
+            $analysis->removeAnnotation($annotation);
+        }
+
+        $components = $analysis->openapi->components ?? null;
+
+        if ($components instanceof OA\Components && $components->responses !== Generator::UNDEFINED) {
+            $filtered = array_values(array_filter(
+                $components->responses,
+                fn ($response) => !in_array($response, $stray, true)
+            ));
+
+            $components->responses = $filtered === [] ? Generator::UNDEFINED : $filtered;
         }
     }
 

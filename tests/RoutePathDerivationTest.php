@@ -306,6 +306,12 @@ class RoutePathDerivationTest extends TestCase
         $this->assertSame('Something went wrong.', $operation['responses']['500']['description']);
         $this->assertSame('status.show', $operation['operationId']);
         $this->assertSame(['Status'], $operation['tags']);
+
+        // A bare #[OA\Response] has no enclosing Operation attribute to
+        // merge into, so swagger-php's own scan treats it as a shared
+        // component (keyed oddly by status code) unless the claimed
+        // original is removed from openapi->components->responses too.
+        $this->assertArrayNotHasKey('responses', $spec['components'] ?? []);
     }
 
     public function test_it_fails_when_the_same_action_is_reachable_prefixed_and_unprefixed(): void
