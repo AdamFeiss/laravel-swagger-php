@@ -299,6 +299,10 @@ class RoutePathDerivationTest extends TestCase
         $operation = $spec['paths']['/status']['get'];
 
         $this->assertSame('The service is up.', $operation['responses']['200']['description']);
+        $this->assertSame(
+            'string',
+            $operation['responses']['200']['content']['application/json']['schema']['properties']['status']['type']
+        );
         $this->assertSame('Something went wrong.', $operation['responses']['500']['description']);
         $this->assertSame('status.show', $operation['operationId']);
         $this->assertSame(['Status'], $operation['tags']);

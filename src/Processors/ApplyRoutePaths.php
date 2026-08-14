@@ -261,9 +261,18 @@ class ApplyRoutePaths
     /**
      * One or more bare #[OA\Response(...)] attributes directly on the
      * method — no enclosing #[OA\Get]/etc — become this operation's
-     * `responses`. They're invisible to swagger-php's own scan without
-     * a parent Operation attribute, so this reads them straight off
-     * the method via reflection instead.
+     * `responses`. swagger-php never merges them into anything (there's
+     * no parent Operation attribute to merge into), so this reads them
+     * straight off the method via reflection instead.
+     *
+     * Constructing them here means missing the one thing swagger-php's
+     * own AttributeAnnotationFactory does first: point Generator::$context
+     * at the method's Context before calling newInstance(). Without it, a
+     * nested value like `content: new OA\JsonContent(...)` never links
+     * back to its Response — Context::nested() re-parents a child only
+     * when the child's _context is *identical* (===) to the parent's, and
+     * that identity only happens when both were constructed while
+     * Generator::$context held the same shared instance.
      */
     protected function fillBareResponses(OA\Operation $operation, Context $methodContext): void
     {
@@ -279,10 +288,16 @@ class ApplyRoutePaths
             return;
         }
 
-        $operation->responses = array_map(
-            fn (\ReflectionAttribute $attribute) => $attribute->newInstance(),
-            $attributes
-        );
+        Generator::$context = $methodContext;
+
+        try {
+            $operation->responses = array_map(
+                fn (\ReflectionAttribute $attribute) => $attribute->newInstance(),
+                $attributes
+            );
+        } finally {
+            Generator::$context = null;
+        }
     }
 
     protected function normalizePath(string $uri): string
