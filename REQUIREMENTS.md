@@ -231,7 +231,55 @@ of truth for `path`, when a consumer opts in.
    the same pattern as `paths.scan` — most apps document only their
    API surface, not their web routes.
 
-## 9. Out of scope
+## 9. Schema properties derived from a referenced class
+
+Implemented in `DeriveSchemaProperties`, inserted into the pipeline
+right alongside `ApplyRoutePaths`. A consumer writing
+`#[OA\Schema]` on a plain response object — a dedicated class built to
+represent one endpoint's response shape, not the Eloquent model itself
+— does not want to also write `#[OA\Property]` once per field. The
+class's own typed properties already say what the shape is.
+
+1. Only a class-level `#[OA\Schema]` is a candidate: found via
+   `Analysis::getAnnotationForSource($fqcn, OA\Schema::class)` for
+   every class the scan picked up, the same lookup
+   `zircote/swagger-php`'s own `AugmentRefs` uses to resolve a bare
+   `ref: SomeClass::class` into `#/components/schemas/SomeClass`. A
+   `Schema` value nested inside a `Property` or `Items` (an inline
+   object shape, not its own class) is not a match.
+2. Skip a schema whose `properties` is already non-empty — an
+   explicit `#[OA\Property]` list, however partial, wins outright and
+   turns off derivation entirely for that class. There's no per-field
+   opt-out; mixing a hand-written field with derived ones isn't
+   supported.
+3. Reflect the class's own public, non-static properties — plain
+   declared properties and constructor-promoted properties alike, in
+   declaration order. A property with no declared type (or a union
+   type) is still added by name, with no `type` — reflection has
+   nothing to map. Skip a property inherited from a parent class
+   (`ReflectionProperty::getDeclaringClass()` doesn't match) — a
+   response object built by extending Laravel's `JsonResource`
+   inherits `$resource`, `$with`, and `$additional` from the base
+   class, none of which belong in the schema.
+4. Map the declared type: `int`/`float`/`string`/`bool`/`array` to
+   the matching OpenAPI `type`; anything implementing
+   `\DateTimeInterface` (`\DateTime`, `\DateTimeImmutable`, Carbon's
+   variants) to `type: string, format: date-time`; a backed enum to
+   its backing type plus `enum` (case values); a non-backed enum to
+   `type: string` plus `enum` (case names); a class that itself has a
+   class-level `#[OA\Schema]` to a `$ref` of that schema; anything
+   else to a bare `type: object`.
+5. A nullable property type (`?string`, or a type explicitly allowing
+   `null`) sets `nullable: true` on the derived property and excludes
+   it from the schema's `required` list. Every other derived property
+   is required — skip this only when `required` is already explicit
+   on the schema.
+6. A referenced class with no class-level `#[OA\Schema]` derives
+   nothing — same opt-in-per-class rule as everything else in this
+   package. Point 4's object fallback (not a broken `$ref`) is what a
+   property typed to such a class gets instead.
+
+## 10. Out of scope
 
 - Legacy `@OA\Get(...)` docblock-annotation support. Confirmed working
   in `zircote/swagger-php` v6 with `doctrine/annotations` installed —
@@ -245,3 +293,12 @@ of truth for `path`, when a consumer opts in.
 - Multi-document config, until a real app needs it.
 - Deriving a request/response schema from route-model-binding types
   (section 8, point 6). Requires an explicit `#[OA\Parameter]`.
+- Deriving array item types (section 9, point 4) — a `list<string>`
+  or `array<int, Pet>` docblock/generic isn't reflectable at runtime.
+  An `array`-typed property derives as `type: array` with no `items`.
+  Giving that one field an explicit `items` shape means writing the
+  whole class's properties explicitly (section 9, point 2 is
+  all-or-nothing per class, not per field).
+- Union-typed properties (section 9, point 3) beyond simple
+  nullability (`?Type`). A genuine union (`int|string`) derives with
+  no `type`.
