@@ -330,7 +330,7 @@ class ApplyRoutePaths
         }
 
         foreach ($stray as $annotation) {
-            $analysis->removeAnnotation($annotation);
+            $analysis->annotations->offsetUnset($annotation);
         }
 
         $components = $analysis->openapi->components ?? null;
