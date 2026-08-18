@@ -281,8 +281,9 @@ class's own typed properties already say what the shape is.
 
 ## 10. Schema properties derived from an Eloquent Model
 
-Not yet verified against a real app — design only, pending
-implementation.
+Implemented in `DeriveSchemaProperties::fillFromModel()`, a second
+path alongside section 9's reflection-based one in the same
+processor.
 
 Section 9 reflects a class's own typed public properties. An Eloquent
 Model has none of those for its database columns — attributes are
@@ -348,7 +349,60 @@ case, gated the same opt-in way as section 9.
    an explicit `#[OA\Property]`, same as any derivation gap elsewhere
    in this package.
 
-## 11. Out of scope
+## 11. JsonResource wrap detection
+
+Not yet verified against a real app — design only, pending
+implementation.
+
+A response schema written by hand against a `JsonResource` (or derived
+by section 9) describes the resource's own shape, flat. Laravel wraps
+that shape in a top-level `data` key by default
+(`JsonResource::$wrap = 'data'`), unless wrapping was turned off. A
+schema that ignores this documents `{ "id": 1 }` for an endpoint that
+actually returns `{ "data": { "id": 1 } }`. Detect the wrap instead of
+requiring every consumer to nest a `data` property by hand.
+
+1. Two independent switches control wrapping, and both must be
+   checked: the resource class's own `public static $wrap` property
+   (reflectable — a static property declaration, same as any other
+   static analysis this package already does), and a process-wide
+   default flipped by calling `JsonResource::withoutWrapping()`,
+   typically once in a service provider's `boot()`. The second is a
+   runtime method call, not a static declaration — it cannot be
+   reflected off a class the way section 9's typed properties can.
+2. `withoutWrapping()` sets a static flag on the base `JsonResource`
+   class itself. Detecting it without executing the app's boot
+   sequence means either booting the framework as far as
+   `ServiceProvider::boot()` (heavier than the file-based route
+   loading section 8 already does), or falling back to a source-level
+   check — grep the scanned paths (or a configured provider file) for
+   a `JsonResource::withoutWrapping()` call. A source-level check is a
+   heuristic, not a guarantee: the call could be conditional, or
+   located outside every scanned/configured path.
+3. A resource class with its own `public static $wrap = null;`
+   overrides the global default for that class specifically, same
+   override precedence Laravel itself applies. Check this before
+   falling back to the process-wide default from point 2.
+4. When wrapping is in effect for a class carrying `#[OA\Schema]`, the
+   derived (or hand-written) schema for that class's `$ref` target
+   stays as-is — wrapping is an envelope concern that belongs on the
+   response's top-level `JsonContent`, not on the resource's own
+   schema. Nest the resource schema under a `data` property on the
+   response schema instead of mutating the resource schema itself.
+5. A `ResourceCollection` (or an anonymous resource collection built
+   from `SomeResource::collection(...)`) wraps in `data` as a list,
+   not a single object, and may also carry `links`/`meta` keys when
+   the underlying collection is paginated. Detecting the paginated
+   case is its own problem, out of scope for this section — see
+   section 12's pagination entry.
+6. A consumer who already writes the `data` envelope by hand (today's
+   only option, since this feature does not exist yet) must not end
+   up with it doubled once detection ships. Same override rule as
+   sections 8 and 9: an explicit `properties` entry already covering
+   `data` on the response's `JsonContent` wins outright, and turns off
+   automatic wrapping for that operation only.
+
+## 12. Out of scope
 
 - Legacy `@OA\Get(...)` docblock-annotation support. Confirmed working
   in `zircote/swagger-php` v6 with `doctrine/annotations` installed —
@@ -379,3 +433,6 @@ case, gated the same opt-in way as section 9.
   properties (section 10, point 7). Neither has a reflectable type;
   a relation is not even reliably present without `load()`/`with()`.
   Requires an explicit `#[OA\Property]`.
+- Paginated `ResourceCollection` envelopes (section 11, point 5) —
+  the `links`/`meta` keys Laravel adds around a paginated `data` list.
+  Requires an explicit hand-written schema for now.
