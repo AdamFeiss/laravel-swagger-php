@@ -279,7 +279,76 @@ class's own typed properties already say what the shape is.
    package. Point 4's object fallback (not a broken `$ref`) is what a
    property typed to such a class gets instead.
 
-## 10. Out of scope
+## 10. Schema properties derived from an Eloquent Model
+
+Not yet verified against a real app — design only, pending
+implementation.
+
+Section 9 reflects a class's own typed public properties. An Eloquent
+Model has none of those for its database columns — attributes are
+read through `__get`, and the closest thing to a declared shape is the
+model's own `$casts`/`$fillable`/`$hidden` arrays. A consumer
+documenting `#[OA\Schema]` directly on `ApiClient extends Model`
+still should not have to write `#[OA\Property]` once per column by
+hand. Extend `DeriveSchemaProperties` with a second path for this
+case, gated the same opt-in way as section 9.
+
+1. Trigger on a class-level `#[OA\Schema]` found on a class where
+   `is_a($class, \Illuminate\Database\Eloquent\Model::class, true)` is
+   true. Same `properties !== Generator::UNDEFINED` skip as section 9,
+   point 2 — an explicit list still wins outright.
+2. Read `$casts`, `$fillable`, and `$hidden` via
+   `ReflectionClass::getDefaultProperties()`, not by instantiating the
+   model. These are declared array literals on the class; the
+   framework's own cast-merging (`Model::$casts` merged with a parent
+   class's) is a runtime concern this section does not attempt to
+   replicate — only the class's own declared array counts.
+3. Build the property list as: the primary key
+   (`$primaryKey`, default `'id'`), then `$fillable` in its declared
+   order, then any `$casts` key not already in `$fillable`, then
+   `created_at`/`updated_at` when `$timestamps` is `true` (default).
+   Skip any name also present in `$hidden` — `toArray()` excludes
+   those from the real response, so the schema must too. This order is
+   arbitrary (a Model, unlike section 9's constructor-promoted class,
+   has no single declaration site to take order from) but must stay
+   deterministic — `swagger-php:verify` (section 4) diffs generated
+   output byte-for-byte, and a shuffled property order on every run
+   would make that check useless.
+4. Map a `$casts` entry the same way section 9, point 4 maps a
+   reflected type: `int`/`integer`, `float`/`double`/a `decimal:N`
+   prefix, `string`, `bool`/`boolean`, `array`/`json`/`collection` to
+   the matching OpenAPI `type`; `date`/`datetime`/`immutable_date`/
+   `immutable_datetime`/`timestamp` to `type: string, format:
+   date-time`; a value that is itself an enum class (backed or not) to
+   the same enum handling section 9, point 4 already implements; a
+   value naming a custom `Castable` class to a bare `type: object`,
+   same fallback rule as section 9, point 4's final case. The primary
+   key gets its type from `$keyType` (`'int'` default maps to
+   `integer`, anything else to `string`) rather than from `$casts`,
+   since a model rarely casts its own key column explicitly.
+5. A name present only in `$fillable`, with no matching `$casts`
+   entry, is added by name with no `type` — same "reflection has
+   nothing to map" rule section 9, point 3 applies to an untyped
+   property. Do not guess `string` as a default; an uncast integer
+   column would then document wrong.
+6. Do not set `required` on any Model-derived property, and do not
+   populate the schema's `required` list from this path at all — this
+   is the one deliberate divergence from section 9, point 5. A typed
+   PHP property's nullability is a reflectable fact; a database
+   column's nullability is not visible from the class at all (that
+   lives in a migration, which this section does not read). Guessing
+   "required" for a column that is actually nullable in the schema
+   documents a stricter contract than the API delivers.
+7. Skip `$appends` (accessor-backed virtual attributes) and every
+   relation method (`hasMany`, `belongsTo`, and so on) entirely — ANY
+   of them can legitimately appear in a real `toArray()` output, but
+   neither has a reflectable type or, in the relation case, a
+   reflectable presence at all (a relation only appears in output once
+   `load()`/`with()` is called for that request). Document these with
+   an explicit `#[OA\Property]`, same as any derivation gap elsewhere
+   in this package.
+
+## 11. Out of scope
 
 - Legacy `@OA\Get(...)` docblock-annotation support. Confirmed working
   in `zircote/swagger-php` v6 with `doctrine/annotations` installed —
@@ -302,3 +371,11 @@ class's own typed properties already say what the shape is.
 - Union-typed properties (section 9, point 3) beyond simple
   nullability (`?Type`). A genuine union (`int|string`) derives with
   no `type`.
+- Deriving `required`/nullability for an Eloquent Model's columns
+  (section 10, point 6). That fact lives in a migration, which this
+  package does not read. Every Model-derived property is left out of
+  `required` by design.
+- Deriving `$appends` accessors or Eloquent relations as schema
+  properties (section 10, point 7). Neither has a reflectable type;
+  a relation is not even reliably present without `load()`/`with()`.
+  Requires an explicit `#[OA\Property]`.
