@@ -24,4 +24,8 @@ class BookController
     public function explicit()
     {
     }
+
+    public function update()
+    {
+    }
 }

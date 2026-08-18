@@ -156,6 +156,28 @@ Generation fails only for an operation with *no* `path`: when its
 controller action is registered under more than one route, or when
 the route's HTTP method disagrees with the attribute's.
 
+A named route also fills in `operationId`. The same opt-out rule
+applies: an explicit `operationId` on the attribute always wins.
+
+```php
+// routes/api.php
+Route::apiResource('invoice-documents', InvoiceDocumentController::class)
+    ->only(['update']); // one named route, answers to both PUT and PATCH
+```
+
+```php
+#[OA\Patch(responses: [/* ... */])]
+public function update(int $id) { /* ... */ }
+```
+
+The route above answers to both PUT and PATCH under one name,
+`invoice-documents.update`. Both operations would auto-fill to the same
+`operationId`. The generator disambiguates only this case: it appends
+the verb to each name instead. The PUT operation gets
+`invoice-documents.update.put`. The PATCH operation gets
+`invoice-documents.update.patch`. This avoids an invalid spec with a
+duplicate `operationId`.
+
 ### 4. (Optional) Derive security requirements from route middleware
 
 Map a middleware name to a security scheme name in config:

@@ -151,6 +151,19 @@ class RoutePathDerivationTest extends TestCase
         GenerateCommand::buildOpenApi();
     }
 
+    public function test_it_suffixes_operation_id_by_verb_when_two_verbs_share_a_route_name(): void
+    {
+        $this->fakeRoutes([
+            ['PUT', '/books/{book}', [BookController::class, 'update'], 'books.update'],
+            ['PATCH', '/books/{book}', [BookController::class, 'update'], 'books.update'],
+        ]);
+
+        $spec = json_decode(GenerateCommand::buildOpenApi()->toJson(), true);
+
+        $this->assertSame('books.update.put', $spec['paths']['/books/{book}']['put']['operationId']);
+        $this->assertSame('books.update.patch', $spec['paths']['/books/{book}']['patch']['operationId']);
+    }
+
     public function test_it_fills_in_operation_id_from_the_route_name(): void
     {
         $this->fakeRoutes([

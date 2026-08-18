@@ -50,8 +50,19 @@ use OpenApi\Generator;
  */
 class ApplyRoutePaths
 {
+    /**
+     * @var array<string, array{method: string, operation: OA\Operation}>
+     *     route name => the first operation that claimed it as an
+     *     operationId this run (plus its http method), so a second verb
+     *     sharing the same named route can be caught and both operations
+     *     disambiguated by verb instead of silently duplicating
+     */
+    protected array $claimedOperationIds = [];
+
     public function __invoke(Analysis $analysis): void
     {
+        $this->claimedOperationIds = [];
+
         foreach (config('swagger-php.paths.routes', []) as $routeFile) {
             require $routeFile;
         }
@@ -357,6 +368,16 @@ class ApplyRoutePaths
      * operationId: stable, unique across the app, and free. Only fills
      * it in when the attribute (or the synthesized operation) left it
      * unset — an explicit operationId always wins.
+     *
+     * A route registered under two verbs (Route::match(['put', 'patch'],
+     * ...)->name(...), or apiResource()->only(['update'])) shares that
+     * one name across both operations, which would otherwise silently
+     * produce two operations with the same operationId — invalid per the
+     * OpenAPI spec. Only disambiguate on an actual clash: the verb
+     * claiming the name first keeps it bare until a second verb shows up,
+     * at which point both get their verb appended (`update.put`,
+     * `update.patch`) so neither reads as more "canonical" than the
+     * other.
      */
     protected function fillOperationId(OA\Operation $operation, RoutingRoute $route): void
     {
@@ -366,9 +387,28 @@ class ApplyRoutePaths
 
         $name = $route->getName();
 
-        if ($name !== null) {
-            $operation->operationId = $name;
+        if ($name === null) {
+            return;
         }
+
+        $claim = $this->claimedOperationIds[$name] ?? null;
+
+        if ($claim === null) {
+            $this->claimedOperationIds[$name] = ['method' => $operation->method, 'operation' => $operation];
+            $operation->operationId = $name;
+
+            return;
+        }
+
+        if ($claim['method'] === $operation->method) {
+            return;
+        }
+
+        if ($claim['operation']->operationId === $name) {
+            $claim['operation']->operationId = "{$name}.{$claim['method']}";
+        }
+
+        $operation->operationId = "{$name}.{$operation->method}";
     }
 
     /**
