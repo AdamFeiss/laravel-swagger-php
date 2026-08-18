@@ -156,7 +156,188 @@ Generation fails only for an operation with *no* `path`: when its
 controller action is registered under more than one route, or when
 the route's HTTP method disagrees with the attribute's.
 
-### 4. Generate the spec
+### 4. (Optional) Derive security requirements from route middleware
+
+Map a middleware name to a security scheme name in config:
+
+```php
+// config/swagger-php.php
+'security' => [
+    'middleware' => ['auth:sanctum' => 'sanctum'],
+],
+```
+
+Leave `security` unset on an attribute whose route carries that
+middleware:
+
+```php
+// routes/api.php
+Route::middleware('auth:sanctum')->get('/status', [StatusController::class, 'show']);
+```
+
+```php
+#[OA\Get(
+    responses: [
+        new OA\Response(response: 200, description: 'The service is up.'),
+    ],
+)]
+public function show() { /* ... */ }
+```
+
+A matching `#[OA\SecurityScheme(securityScheme: 'sanctum', ...)]` still
+needs to be defined somewhere in the scanned source — this feature
+only fills in *where* a scheme applies, not the scheme itself. Output:
+
+```json
+{
+    "get": {
+        "responses": {
+            "200": {
+                "description": "The service is up."
+            }
+        },
+        "security": [
+            {
+                "sanctum": []
+            }
+        ]
+    }
+}
+```
+
+An attribute that already sets `security` explicitly is left alone.
+
+### 5. (Optional) Derive schema properties from a referenced class
+
+Skip `#[OA\Property]` on a plain response object or a Laravel Resource
+— its own typed properties already say what the shape is:
+
+```php
+#[OA\Schema]
+class MeResource extends JsonResource
+{
+    public function __construct(
+        public readonly int $id,
+        public readonly string $email,
+        public readonly ?string $name,
+    ) {
+    }
+}
+```
+
+```php
+#[OA\Response(
+    response: 200,
+    description: 'The authenticated API client.',
+    content: new OA\JsonContent(ref: MeResource::class),
+)]
+```
+
+Output:
+
+```json
+{
+    "MeResource": {
+        "required": [
+            "id",
+            "email"
+        ],
+        "properties": {
+            "id": {
+                "type": "integer"
+            },
+            "email": {
+                "type": "string"
+            },
+            "name": {
+                "type": "string",
+                "nullable": true
+            }
+        }
+    }
+}
+```
+
+A property typed to a class that itself carries `#[OA\Schema]` derives
+as a `$ref` instead of `type: object`; a nullable property (`?string`)
+is dropped from `required` instead. A schema with its own explicit
+`properties` — however partial — is left untouched entirely.
+
+### 6. (Optional) Derive schema properties from an Eloquent Model
+
+A Model has no typed public properties to reflect — its shape lives in
+`$casts`/`$fillable`/`$hidden` instead:
+
+```php
+#[OA\Schema]
+class ApiClient extends Model
+{
+    protected $fillable = ['name', 'secret'];
+
+    protected $hidden = ['secret'];
+
+    protected $casts = [
+        'is_active' => 'boolean',
+        'settings' => 'array',
+        'role' => ApiClientRole::class, // a backed enum
+    ];
+}
+```
+
+```php
+#[OA\Response(
+    response: 200,
+    description: 'The authenticated API client.',
+    content: new OA\JsonContent(ref: ApiClient::class),
+)]
+```
+
+Output:
+
+```json
+{
+    "ApiClient": {
+        "properties": {
+            "id": {
+                "type": "integer"
+            },
+            "name": [],
+            "is_active": {
+                "type": "boolean"
+            },
+            "settings": {
+                "type": "array"
+            },
+            "role": {
+                "type": "string",
+                "enum": [
+                    "admin",
+                    "member"
+                ]
+            },
+            "created_at": {
+                "type": "string",
+                "format": "date-time"
+            },
+            "updated_at": {
+                "type": "string",
+                "format": "date-time"
+            }
+        }
+    }
+}
+```
+
+Property order: the primary key, then `$fillable`, then any remaining
+`$casts` key, then `created_at`/`updated_at` (when `$timestamps` is
+`true`). `secret` is fillable but also hidden, so it's dropped
+entirely. `name` has no cast, so it derives with no `type` at all —
+reflection has nothing to map, and guessing `string` would document a
+type an uncast column doesn't actually guarantee. There is no
+`required` list here at all: a column's nullability lives in a
+migration, which this package never reads, so it's never guessed.
+
+### 7. Generate the spec
 
 ```bash
 php artisan swagger-php:generate
@@ -169,7 +350,7 @@ spec and the code that documents it:
 php artisan swagger-php:verify
 ```
 
-### 5. (Optional) Serve the files over HTTP
+### 8. (Optional) Serve the files over HTTP
 
 ```php
 // config/swagger-php.php
