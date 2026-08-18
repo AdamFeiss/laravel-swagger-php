@@ -104,4 +104,34 @@ class SchemaPropertyDerivationTest extends TestCase
             array_keys($spec['components']['schemas']['InheritingResponse']['properties'])
         );
     }
+
+    public function test_it_derives_properties_from_an_eloquent_model(): void
+    {
+        $this->fakeRoutes([
+            ['GET', '/status/model', [StatusController::class, 'model']],
+        ]);
+
+        $spec = json_decode(GenerateCommand::buildOpenApi()->toJson(), true);
+        $properties = $spec['components']['schemas']['ApiClientModel']['properties'];
+
+        // id, then $fillable order, then remaining $casts keys, then timestamps.
+        // `secret` is fillable but also hidden, so it's excluded entirely.
+        $this->assertSame(
+            ['id', 'name', 'is_active', 'settings', 'role', 'created_at', 'updated_at'],
+            array_keys($properties)
+        );
+
+        $this->assertSame('integer', $properties['id']['type']);
+        $this->assertArrayNotHasKey('type', $properties['name']);
+        $this->assertSame('boolean', $properties['is_active']['type']);
+        $this->assertSame('array', $properties['settings']['type']);
+        $this->assertSame('string', $properties['role']['type']);
+        $this->assertSame(['admin', 'member'], $properties['role']['enum']);
+        $this->assertSame('string', $properties['created_at']['type']);
+        $this->assertSame('date-time', $properties['created_at']['format']);
+        $this->assertSame('string', $properties['updated_at']['type']);
+
+        // Nullability lives in a migration, not the class — never guessed.
+        $this->assertArrayNotHasKey('required', $spec['components']['schemas']['ApiClientModel']);
+    }
 }

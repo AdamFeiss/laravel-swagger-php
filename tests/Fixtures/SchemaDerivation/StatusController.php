@@ -41,4 +41,13 @@ class StatusController
     public function inheriting()
     {
     }
+
+    #[OA\Response(
+        response: 200,
+        description: 'Properties derive from an Eloquent Model.',
+        content: new OA\JsonContent(ref: ApiClientModel::class),
+    )]
+    public function model()
+    {
+    }
 }

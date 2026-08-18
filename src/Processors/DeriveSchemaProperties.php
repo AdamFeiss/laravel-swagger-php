@@ -2,6 +2,7 @@
 
 namespace AdamFeiss\SwaggerPhp\Processors;
 
+use Illuminate\Database\Eloquent\Model;
 use OpenApi\Analysis;
 use OpenApi\Annotations as OA;
 use OpenApi\Generator;
@@ -28,6 +29,12 @@ class DeriveSchemaProperties
     protected function fill(OA\Schema $schema, string $class, Analysis $analysis): void
     {
         if ($schema->properties !== Generator::UNDEFINED || !class_exists($class)) {
+            return;
+        }
+
+        if (is_a($class, Model::class, true)) {
+            $this->fillFromModel($schema, $class, $analysis);
+
             return;
         }
 
@@ -59,6 +66,74 @@ class DeriveSchemaProperties
         if ($schema->required === Generator::UNDEFINED && $required !== []) {
             $schema->required = $required;
         }
+    }
+
+    protected function fillFromModel(OA\Schema $schema, string $class, Analysis $analysis): void
+    {
+        $defaults = (new \ReflectionClass($class))->getDefaultProperties();
+
+        $casts = $defaults['casts'] ?? [];
+        $fillable = $defaults['fillable'] ?? [];
+        $hidden = $defaults['hidden'] ?? [];
+        $primaryKey = $defaults['primaryKey'] ?? 'id';
+        $keyType = $defaults['keyType'] ?? 'int';
+        $timestamps = $defaults['timestamps'] ?? true;
+
+        $names = [$primaryKey, ...$fillable, ...array_keys($casts)];
+        $names = array_values(array_unique($names));
+
+        if ($timestamps) {
+            $names[] = 'created_at';
+            $names[] = 'updated_at';
+        }
+
+        $properties = [];
+
+        foreach ($names as $name) {
+            if (in_array($name, $hidden, true)) {
+                continue;
+            }
+
+            $config = ['property' => $name];
+
+            if ($name === $primaryKey) {
+                $config['type'] = $keyType === 'int' ? 'integer' : 'string';
+            } elseif ($name === 'created_at' || $name === 'updated_at') {
+                $config['type'] = 'string';
+                $config['format'] = 'date-time';
+            } elseif (array_key_exists($name, $casts)) {
+                $config += $this->mapCast($casts[$name]);
+            }
+
+            $annotation = new OA\Property($config);
+            $analysis->addAnnotation($annotation, $annotation->_context);
+            $properties[] = $annotation;
+        }
+
+        if ($properties === []) {
+            return;
+        }
+
+        $schema->properties = $properties;
+    }
+
+    protected function mapCast(string $cast): array
+    {
+        $cast = explode(':', $cast, 2)[0];
+
+        if (enum_exists($cast)) {
+            return $this->mapEnum($cast);
+        }
+
+        return match ($cast) {
+            'int', 'integer' => ['type' => 'integer'],
+            'float', 'double', 'decimal' => ['type' => 'number'],
+            'string' => ['type' => 'string'],
+            'bool', 'boolean' => ['type' => 'boolean'],
+            'array', 'json', 'collection' => ['type' => 'array'],
+            'date', 'datetime', 'immutable_date', 'immutable_datetime', 'timestamp' => ['type' => 'string', 'format' => 'date-time'],
+            default => ['type' => 'object'],
+        };
     }
 
     protected function buildProperty(\ReflectionProperty $property, Analysis $analysis): array
