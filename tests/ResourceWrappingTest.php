@@ -4,7 +4,6 @@ namespace AdamFeiss\SwaggerPhp\Tests;
 
 use AdamFeiss\SwaggerPhp\Console\GenerateCommand;
 use AdamFeiss\SwaggerPhp\Tests\Fixtures\ResourceWrapping\ResourceController;
-use AdamFeiss\SwaggerPhp\Tests\Fixtures\ResourceWrappingDisabled\GlobalResourceController;
 use Illuminate\Routing\Route;
 use Illuminate\Routing\RouteCollection;
 use Illuminate\Support\Facades\Route as RouteFacade;
@@ -59,17 +58,23 @@ class ResourceWrappingTest extends TestCase
         $this->assertSame('#/components/schemas/UnwrappedResource', $schema['$ref']);
     }
 
-    public function test_it_leaves_a_resource_unwrapped_when_wrapping_is_disabled_app_wide(): void
+    public function test_it_leaves_a_resource_unwrapped_when_config_declares_wrapping_disabled(): void
     {
-        config(['swagger-php.paths.scan' => [__DIR__.'/Fixtures/ResourceWrappingDisabled']]);
+        // The withoutWrapping() call site (an app's service provider,
+        // say) is never in `paths.scan` here — only the config flag
+        // can tell the processor wrapping is off.
+        config([
+            'swagger-php.paths.scan' => [__DIR__.'/Fixtures/ResourceWrapping'],
+            'swagger-php.wrapping.enabled' => false,
+        ]);
 
         $this->fakeRoutes([
-            ['GET', '/global', [GlobalResourceController::class, 'show']],
+            ['GET', '/me', [ResourceController::class, 'me']],
         ]);
 
         $spec = json_decode(GenerateCommand::buildOpenApi()->toJson(), true);
-        $schema = $spec['paths']['/global']['get']['responses']['200']['content']['application/json']['schema'];
+        $schema = $spec['paths']['/me']['get']['responses']['200']['content']['application/json']['schema'];
 
-        $this->assertSame('#/components/schemas/GlobalResource', $schema['$ref']);
+        $this->assertSame('#/components/schemas/MeResource', $schema['$ref']);
     }
 }

@@ -47,6 +47,18 @@ return [
     ],
 
     /*
+     * Whether a `JsonResource` referenced via `content: new
+     * OA\JsonContent(ref: ...)` gets nested under a `data` key, matching
+     * stock Laravel's default response wrapping. Set false if the app
+     * calls `JsonResource::withoutWrapping()` — there's no reliable way
+     * to detect that call automatically, since it can run from anywhere
+     * (most often an app's service provider, never itself scanned).
+     */
+    'wrapping' => [
+        'enabled' => true,
+    ],
+
+    /*
      * Extra processors merged into swagger-php's own scanOptions
      * processor pipeline, for reading custom attributes.
      */

@@ -3,7 +3,6 @@
 namespace AdamFeiss\SwaggerPhp\Processors;
 
 use Illuminate\Http\Resources\Json\JsonResource;
-use Illuminate\Support\Facades\File;
 use OpenApi\Analysis;
 use OpenApi\Annotations as OA;
 use OpenApi\Generator;
@@ -57,11 +56,10 @@ class ApplyResourceWrapping
      * for that class specifically, or wrapping was turned off globally
      * via `JsonResource::withoutWrapping()`. The class's own default is
      * a static property declaration — reflectable. The global switch is
-     * a runtime method call, invisible to reflection; a source-level
-     * grep across the scanned paths is the closest available signal,
-     * and misses a call located outside them (most often a conditional
-     * call, or one made from an app's service provider that isn't
-     * itself part of `paths.scan`).
+     * a runtime method call, invisible to reflection — `swagger-php.
+     * wrapping.enabled` is the only signal for it, since a source-level
+     * grep would miss a call outside `paths.scan` (an app's service
+     * provider, most often) and risks false positives besides.
      */
     protected function wrapKey(string $class): ?string
     {
@@ -77,22 +75,6 @@ class ApplyResourceWrapping
 
     protected function globalWrappingDisabled(): bool
     {
-        if ($this->globalWrappingDisabled !== null) {
-            return $this->globalWrappingDisabled;
-        }
-
-        foreach (config('swagger-php.paths.scan', []) as $dir) {
-            if (!is_dir($dir)) {
-                continue;
-            }
-
-            foreach (File::allFiles($dir) as $file) {
-                if (str_contains($file->getContents(), '::withoutWrapping()')) {
-                    return $this->globalWrappingDisabled = true;
-                }
-            }
-        }
-
-        return $this->globalWrappingDisabled = false;
+        return $this->globalWrappingDisabled ??= !config('swagger-php.wrapping.enabled', true);
     }
 }

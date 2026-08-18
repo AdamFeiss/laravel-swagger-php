@@ -337,7 +337,33 @@ type an uncast column doesn't actually guarantee. There is no
 `required` list here at all: a column's nullability lives in a
 migration, which this package never reads, so it's never guessed.
 
-### 7. Generate the spec
+### 7. (Optional) Nest a referenced resource under `data`
+
+Stock Laravel wraps a `JsonResource` response in a top-level `data` key
+by default. A `content: new OA\JsonContent(ref: ...)` documents the
+resource's own shape, flat — this package nests it under `data` to
+match, unless the resource itself opts out:
+
+```php
+class UnwrappedResource extends JsonResource
+{
+    public static $wrap = null; // this resource specifically, never wrapped
+}
+```
+
+An app that calls `JsonResource::withoutWrapping()` globally (typically
+in a service provider's `boot()`) has no wrapping at all, for every
+resource — there's no reliable way to detect that call automatically,
+since it can run from anywhere. Say so in config instead:
+
+```php
+// config/swagger-php.php
+'wrapping' => [
+    'enabled' => false,
+],
+```
+
+### 8. Generate the spec
 
 ```bash
 php artisan swagger-php:generate
@@ -350,7 +376,7 @@ spec and the code that documents it:
 php artisan swagger-php:verify
 ```
 
-### 8. (Optional) Serve the files over HTTP
+### 9. (Optional) Serve the files over HTTP
 
 ```php
 // config/swagger-php.php
