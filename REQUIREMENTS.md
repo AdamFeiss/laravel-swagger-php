@@ -351,8 +351,8 @@ case, gated the same opt-in way as section 9.
 
 ## 11. JsonResource wrap detection
 
-Not yet verified against a real app — design only, pending
-implementation.
+Implemented in `ApplyResourceWrapping`, inserted into the pipeline
+alongside `ApplyRoutePaths` and `DeriveSchemaProperties`.
 
 A response schema written by hand against a `JsonResource` (or derived
 by section 9) describes the resource's own shape, flat. Laravel wraps
@@ -375,10 +375,14 @@ requiring every consumer to nest a `data` property by hand.
    sequence means either booting the framework as far as
    `ServiceProvider::boot()` (heavier than the file-based route
    loading section 8 already does), or falling back to a source-level
-   check — grep the scanned paths (or a configured provider file) for
-   a `JsonResource::withoutWrapping()` call. A source-level check is a
-   heuristic, not a guarantee: the call could be conditional, or
-   located outside every scanned/configured path.
+   check. Chose the latter: grep every file under `paths.scan` for
+   `::withoutWrapping()`, memoized once per generation run — no new
+   config key. A source-level check is a heuristic, not a guarantee:
+   the call could be conditional, or, as is typical for a call made
+   from a service provider's `boot()`, live outside `paths.scan`
+   entirely (that config path points at controllers, not providers).
+   A consumer relying on this needs their provider included in
+   `paths.scan` for the check to see it.
 3. A resource class with its own `public static $wrap = null;`
    overrides the global default for that class specifically, same
    override precedence Laravel itself applies. Check this before
